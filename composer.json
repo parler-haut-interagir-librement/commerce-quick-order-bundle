@@ -1,0 +1,61 @@
+{
+    "name": "phil/commerce-quick-order-bundle",
+    "description": "Let regular buyers order in seconds: paste or scan SKUs, GTINs or ISBNs, preview every line before the cart, keep shopping lists, buy a past order again.",
+    "license": "MIT",
+    "type": "symfony-bundle",
+    "keywords": [
+        "symfony-bundle",
+        "quick order",
+        "shopping list",
+        "reorder",
+        "barcode",
+        "e-commerce"
+    ],
+    "authors": [
+        {
+            "name": "Philippe Gamache",
+            "email": "philippe@ph-il.ca",
+            "homepage": "https://github.com/ph-il",
+            "role": "Developer"
+        }
+    ],
+    "homepage": "https://ph-il.ca",
+    "require": {
+        "php": ">=8.5",
+        "ext-mbstring": "*",
+        "ext-sodium": "*",
+        "doctrine/dbal": "^4.6",
+        "doctrine/orm": "^3.8",
+        "phil/barcode": "^0.2@dev",
+        "phil/commerce-bundle": "^0.6@dev",
+        "phil/commerce-catalog-bundle": "^0.3@dev",
+        "phil/rate-limit-bundle": "^0.3.3@dev",
+        "symfony/config": "^8.2",
+        "symfony/dependency-injection": "^8.2",
+        "symfony/http-foundation": "^8.2.2"
+    },
+    "require-dev": {
+        "phil/ddd": "^0.1@dev",
+        "phil/ddd-bundle": "^0.5@dev",
+        "phil/money": "^0.2@dev",
+        "phpunit/phpunit": "^13.4",
+        "symfony/rate-limiter": "^8.2"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "autoload": {
+        "psr-4": {
+            "Phil\\CommerceQuickOrderBundle\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Phil\\CommerceQuickOrderBundle\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "0.1.x-dev"
+        }
+    }
+}
