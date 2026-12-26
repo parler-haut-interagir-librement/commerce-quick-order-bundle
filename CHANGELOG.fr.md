@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=3a86b66184a0b8d4ef3a52670669fa19aea74af60dd0c84bf47f5052311ed8e6 -->
+<!-- phil-dev source-sha256=135c7b7fe450ec18bdd7a382e8e2bb39ef3f855357aef194bd538bb3003b4781 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,17 @@
 Tous les changements notables de `phil/commerce-quick-order-bundle` seront consignés dans ce fichier.
 
 Les mises à jour devraient suivre les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.1.1-alpha - 2026-12-26
+
+### Modifié
+
+- Accepte `phil/rate-limit-bundle` 0.4, la version mineure qu'ouvre sa branche principale, ainsi que 0.3.3.
+- Accepte `phil/commerce-bundle` 0.7, la version mineure qu'ouvre sa branche principale, ainsi que 0.6.
+- Les dépendances de développement nomment `phil/bench`, qui exécute les bancs d'essai.
+- Exige au moins `phil/commerce-catalog-bundle` 0.3.2-alpha, sa dernière version de sécurité ; les versions antérieures,
+  qui acceptent un `phil/redirects-bundle` dont l'export CSV pouvait exécuter une cellule comme une formule, ne sont
+  plus acceptées.
 
 ## 0.1.0-alpha - 2026-12-22
 
@@ -78,4 +89,3 @@ Les mises à jour devraient suivre les principes de [Keep a CHANGELOG](https://k
   les versions antérieures, qui ne sont plus acceptées. Les avis corrigés : `symfony/http-foundation` `CVE-2026-149603`
   (élevé), `CVE-2026-149628` (élevé), `CVE-2026-151726` (élevé), `CVE-2026-149601`, `CVE-2026-149602`,
   `CVE-2026-149622`, `CVE-2026-151222` et `CVE-2026-150267`.
-

@@ -6,6 +6,16 @@ All notable changes to `phil/commerce-quick-order-bundle` will be documented in 
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.1.1-alpha - 2026-12-26
+
+### Changed
+
+- Accepts `phil/rate-limit-bundle` 0.4, the minor version its main branch opens, as well as 0.3.3.
+- Accepts `phil/commerce-bundle` 0.7, the minor version its main branch opens, as well as 0.6.
+- The development requirements name `phil/bench`, which runs the benchmarks.
+- Requires `phil/commerce-catalog-bundle` 0.3.2-alpha, its latest security release, at least; earlier versions, which
+  accept a `phil/redirects-bundle` whose CSV export could run a cell as a formula, are no longer accepted.
+
 ## 0.1.0-alpha - 2026-12-22
 
 ### Added
@@ -74,4 +84,3 @@ Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) princi
   earlier versions, which are no longer accepted. The advisories fixed: `symfony/http-foundation` `CVE-2026-149603`
   (high), `CVE-2026-149628` (high), `CVE-2026-151726` (high), `CVE-2026-149601`, `CVE-2026-149602`, `CVE-2026-149622`,
   `CVE-2026-151222` and `CVE-2026-150267`.
-
