@@ -33,13 +33,22 @@ Each `QuickOrderLine` keeps the line's number in the text, its code, the quantit
 | `Ambiguous` | Several items answer: `candidates` lists them, for the buyer to choose one. |
 | `Unknown` | Nothing answers to the code, the catalogue no longer sells it, or its sale is reserved to others. |
 | `Unavailable` | The sellable exists but the cart's channel does not sell it now. |
-| `QuantityRefused` | The quantity is not 1 to 9 999 units, or the cart would hold more than 9 999. |
+| `QuantityRefused` | The quantity is not 1 to 9 999 units, or the cart would hold more than 9 999, or more than an order may hold of that sellable, or a quantity a rule of the store refuses. |
 | `Unreadable` | The line is neither `code` nor `code quantity`; its text is not kept, only its number. |
 | `NeedsOptions` | The sellable takes option values: the buyer adds it from its page. |
 
 A resolved line also gives the sellable's `description`, the units the cart holds (`inCart`) and those it would hold
 (`resulting`). **Lines of the same sellable count together**: a code and the barcode of the same product on two lines
 show the total the cart would hold.
+
+A sellable sold in certain quantities only, by a rule of `phil/commerce-wholesale-bundle` or of the application, gives
+them on each of its lines, resolved or refused: `minimum`, `maximum` and `step`, the units between two quantities allowed,
+counted from the minimum. Each is `null` when it limits nothing. `maximum` is also the most units an order may hold of
+the sellable, when that is lower. A line that would leave another quantity in the cart is `QuantityRefused` from the
+preview on, so the page can say "from 6 to 60, by 6" before anything is added.
+
+An application whose own `UnitPriceResolver` refuses quantities tells them by implementing the core's
+`AllowedQuantities`, or `SmallestQuantity` for a minimum alone.
 
 `PasteMode` says what a quantity does to the line in the cart:
 
@@ -49,17 +58,26 @@ show the total the cart would hold.
 ## Applying
 
 ```php
-$applied = $quickOrder->apply($cart, $pasted, PasteMode::SetTo, $now, [3 => 'product:GAME-EN']);
+$applied = $quickOrder->apply($cart, $pasted, PasteMode::SetTo, $now, [$line->key => 'product:GAME-EN']);
 ```
 
-The paste is read and looked up again: the preview is never sent back by the buyer. `$choices` gives, by line number,
-the value of the candidate chosen for an ambiguous code; a value that is not one of the line's candidates leaves it
-ambiguous.
+The paste is read and looked up again: the preview is never sent back by the buyer. `$choices` gives the value of the
+candidate chosen for an ambiguous code, by the `$key` its `QuickOrderLine` had in the preview; a value that is not one
+of the line's candidates leaves it ambiguous.
+
+The key follows the code and the quantity of the line, not its number: name the field of the form after it, and a paste
+the buyer edits after choosing keeps the choices of the lines that did not change. A line edited, or one whose twin was
+added or taken away, is ambiguous again.
 
 Each `AppliedLine` gives the line's outcome — `Added`, `Changed`, `Unchanged` or `Refused` —, its status, the sellable
 and the units the cart holds of it now. The prices are those the core's resolvers give: a paste names what to buy and
 how many, never what it costs. A sellable withdrawn or no longer sold between the preview and the apply, or one that
 needs option values, is refused with its status, and the other lines go through.
+
+A quantity the preview refuses is refused here too, with the same `minimum`, `maximum` and `step`. A rule that no service
+told the preview is found when the line is applied: its status is then `QuantityRefused` too, and `messages` holds what
+the rule says, translated. A refused line keeps the units asked for in `asked`, to fill the form again with what the
+buyer typed.
 
 ## Scanning
 

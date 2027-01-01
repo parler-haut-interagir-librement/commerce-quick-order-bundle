@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=c1585df4cfe07dac60a71b56db391a86757f40a299967f897806e08afcc36705 -->
+<!-- phil-dev source-sha256=ea2026455f88644e30866c10a634142cefdd98ab563356ad780c37d47ad51dd7 -->
 # Commande rapide
 
 `QuickOrder` remplit un panier à partir de beaucoup de lignes d'un coup. Chaque opération se fait en deux temps : un
@@ -35,13 +35,22 @@ Chaque `QuickOrderLine` garde le numéro de la ligne dans le texte, son code, la
 | `Ambiguous` | Plusieurs articles répondent : `candidates` les énumère, pour que l'acheteur en choisisse un. |
 | `Unknown` | Rien ne répond au code, le catalogue ne le vend plus, ou sa vente est réservée à d'autres. |
 | `Unavailable` | L'article existe mais le canal du panier ne le vend pas maintenant. |
-| `QuantityRefused` | La quantité n'est pas de 1 à 9 999 unités, ou le panier en contiendrait plus de 9 999. |
+| `QuantityRefused` | La quantité n'est pas de 1 à 9 999 unités, ou le panier en contiendrait plus de 9 999, ou plus qu'une commande ne peut en contenir de cet article, ou une quantité qu'une règle de la boutique refuse. |
 | `Unreadable` | La ligne n'est ni `code` ni `code quantité` ; son texte n'est pas gardé, seulement son numéro. |
 | `NeedsOptions` | L'article prend des valeurs d'options : l'acheteur l'ajoute depuis sa page. |
 
 Une ligne résolue donne aussi la `description` de l'article, les unités que le panier contient (`inCart`) et celles
 qu'il contiendrait (`resulting`). **Les lignes d'un même article comptent ensemble** : un code et le code-barres d'un
 même produit sur deux lignes montrent le total que le panier contiendrait.
+
+Un article vendu en certaines quantités seulement, par une règle de `phil/commerce-wholesale-bundle` ou de l'application,
+les donne sur chacune de ses lignes, résolue ou refusée : `minimum`, `maximum` et `step`, le pas entre deux quantités
+permises, compté depuis le minimum. Chacun est `null` quand il ne limite rien. `maximum` est aussi le plus d'unités
+qu'une commande peut contenir de l'article, quand ce nombre est plus bas. Une ligne qui laisserait une autre quantité
+dans le panier est `QuantityRefused` dès l'aperçu : la page peut dire « de 6 à 60, par 6 » avant tout ajout.
+
+Une application dont le `UnitPriceResolver` refuse des quantités les annonce en implémentant `AllowedQuantities` du
+noyau, ou `SmallestQuantity` pour un minimum seul.
 
 `PasteMode` dit ce qu'une quantité fait à la ligne du panier :
 
@@ -52,17 +61,26 @@ même produit sur deux lignes montrent le total que le panier contiendrait.
 ## Appliquer
 
 ```php
-$applied = $quickOrder->apply($cart, $pasted, PasteMode::SetTo, $now, [3 => 'product:GAME-EN']);
+$applied = $quickOrder->apply($cart, $pasted, PasteMode::SetTo, $now, [$line->key => 'product:GAME-EN']);
 ```
 
-Le collage est lu et recherché de nouveau : l'aperçu n'est jamais renvoyé par l'acheteur. `$choices` donne, par numéro
-de ligne, la valeur du candidat choisi pour un code ambigu ; une valeur qui n'est pas l'un des candidats de la ligne la
-laisse ambiguë.
+Le collage est lu et recherché de nouveau : l'aperçu n'est jamais renvoyé par l'acheteur. `$choices` donne la valeur du
+candidat choisi pour un code ambigu, selon la `$key` qu'avait sa `QuickOrderLine` dans l'aperçu ; une valeur qui n'est
+pas l'un des candidats de la ligne la laisse ambiguë.
+
+La clé suit le code et la quantité de la ligne, pas son numéro : nommez le champ du formulaire d'après elle, et un
+collage que l'acheteur modifie après avoir choisi garde les choix des lignes qui n'ont pas changé. Une ligne modifiée, ou
+dont la jumelle a été ajoutée ou enlevée, redevient ambiguë.
 
 Chaque `AppliedLine` donne le résultat de la ligne — `Added`, `Changed`, `Unchanged` ou `Refused` —, son statut,
 l'article et les unités que le panier en contient maintenant. Les prix sont ceux que donnent les résolveurs du noyau :
 un collage nomme quoi acheter et combien, jamais ce que ça coûte. Un article retiré ou plus vendu entre l'aperçu et
 l'application, ou qui demande des valeurs d'options, est refusé avec son statut, et les autres lignes passent.
+
+Une quantité que l'aperçu refuse est refusée ici aussi, avec les mêmes `minimum`, `maximum` et `step`. Une règle
+qu'aucun service n'a annoncée à l'aperçu se découvre à l'application de la ligne : son statut est alors
+`QuantityRefused` aussi, et `messages` contient ce que dit la règle, traduit. Une ligne refusée garde les unités demandées dans `asked`, pour remplir
+de nouveau le formulaire avec ce que l'acheteur a saisi.
 
 ## Lire un code
 

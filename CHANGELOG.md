@@ -6,6 +6,32 @@ All notable changes to `phil/commerce-quick-order-bundle` will be documented in 
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.3.0-alpha - 2027-01-01
+
+### Added
+
+- A line that would bring the cart above the units an order may hold of a sellable, `Sellable::$maxQuantity`, is
+  `QuantityRefused`, in the preview and when the paste is applied.
+- `$minimum`, `$maximum` and `$step` on `QuickOrderLine` and `AppliedLine`: the quantities a line may hold of the
+  sellable, which the preview says before anything is added to the cart. A `QuickOrder` you build yourself takes the
+  core's `AllowedQuantities` as its last argument.
+- `AppliedLine::$asked`, the units the line asked for, and `AppliedLine::$messages`, what the rule tells the buyer.
+
+### Changed
+
+- Requires `phil/commerce-bundle` 0.9, which sets that limit.
+- Refuses `phil/commerce-wholesale-bundle` before 0.3.1, whose refusals stopped a quick order.
+- Accepts `phil/ddd-bundle` 0.7, the minor version its main branch opens, as well as 0.5 and 0.6.
+- **Breaking**: the `$choices` of `QuickOrder::apply()` are keyed by `QuickOrderLine::$key`, new, instead of the line
+  number. A line added or taken away between the preview and the apply gave the edition chosen for one line to
+  another.
+
+### Fixed
+
+- A quantity refused by the rules of `phil/commerce-wholesale-bundle` — under the minimum, above the maximum, between two
+  steps — stopped a paste, a scan, a list or a past order with an exception, after the lines before it had changed the
+  cart: the line is `QuantityRefused` and the others go through. The preview already refuses each of these quantities.
+
 ## 0.2.0-alpha - 2026-12-29
 
 ### Security

@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=6461a8d9d786e6abc9c8f70b5b75629783362d184fc8aa5aae80860ace9b3f9d -->
+<!-- phil-dev source-sha256=465883093fc99d1b2dc98bc29b5e1d711f0fc9a128a89f3709d755dce4bea9f6 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,34 @@
 Tous les changements notables de `phil/commerce-quick-order-bundle` seront consignés dans ce fichier.
 
 Les mises à jour devraient suivre les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.3.0-alpha - 2027-01-01
+
+### Ajouté
+
+- Une ligne qui porterait le panier au-dessus des unités qu'une commande peut contenir d'un article,
+  `Sellable::$maxQuantity`, est `QuantityRefused`, dans l'aperçu et à l'application du collage.
+- `$minimum`, `$maximum` et `$step` sur `QuickOrderLine` et `AppliedLine` : les quantités qu'une ligne peut contenir de
+  l'article, que l'aperçu dit avant tout ajout au panier. Un `QuickOrder` que vous construisez vous-même prend les
+  `AllowedQuantities` du noyau en dernier argument.
+- `AppliedLine::$asked`, les unités que la ligne demandait, et `AppliedLine::$messages`, ce que la règle dit à
+  l'acheteur.
+
+### Modifié
+
+- Exige `phil/commerce-bundle` 0.9, qui pose cette limite.
+- Refuse `phil/commerce-wholesale-bundle` avant la 0.3.1, dont les refus arrêtaient une commande rapide.
+- Accepte `phil/ddd-bundle` 0.7, la version mineure qu'ouvre sa branche principale, ainsi que 0.5 et 0.6.
+- **Rupture** : les `$choices` de `QuickOrder::apply()` ont pour clé `QuickOrderLine::$key`, nouvelle, au lieu du numéro
+  de ligne. Une ligne ajoutée ou enlevée entre l'aperçu et l'application donnait à une ligne l'édition choisie pour une
+  autre.
+
+### Corrigé
+
+- Une quantité refusée par les règles de `phil/commerce-wholesale-bundle` — sous le minimum, au-dessus du maximum, entre
+  deux pas — arrêtait un collage, une lecture, une liste ou une commande passée par une exception, après que les lignes
+  d'avant avaient changé le panier : la ligne est `QuantityRefused` et les autres passent. L'aperçu refuse déjà chacune
+  de ces quantités.
 
 ## 0.2.0-alpha - 2026-12-29
 

@@ -210,6 +210,8 @@ final class PhilCommerceQuickOrderBundle extends AbstractBundle
                 $config['max_bytes'],
                 $throttle,
                 new Reference(BuyerAdmission::class),
+                new TaggedIteratorArgument(PhilCommerceBundle::SMALLEST_QUANTITY_TAG),
+                new TaggedIteratorArgument(PhilCommerceBundle::ALLOWED_QUANTITIES_TAG),
             ])
             ->public();
         $services->set(ShoppingLists::class)

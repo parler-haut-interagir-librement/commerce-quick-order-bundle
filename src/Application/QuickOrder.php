@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace Phil\CommerceQuickOrderBundle\Application;
 
 use DateTimeImmutable;
+use Phil\CommerceBundle\Application\Contract\AllowedQuantities;
+use Phil\CommerceBundle\Application\Contract\SmallestQuantity;
 use Phil\CommerceBundle\Application\OrderModifier;
 use Phil\CommerceBundle\Application\Port\SellableResolver;
 use Phil\CommerceBundle\Application\SellableOffers;
 use Phil\CommerceBundle\Domain\Exception\InvalidConfiguration;
 use Phil\CommerceBundle\Domain\Exception\NotSoldThere;
+use Phil\CommerceBundle\Domain\Exception\QuantityRefusal;
 use Phil\CommerceBundle\Domain\Exception\UnknownSellable;
 use Phil\CommerceBundle\Domain\Model\Order;
 use Phil\CommerceBundle\Domain\Order\OrderState;
 use Phil\CommerceBundle\Domain\ValueObject\PricingContext;
+use Phil\CommerceBundle\Domain\ValueObject\QuantityRange;
 use Phil\CommerceBundle\Domain\ValueObject\Sellable;
 use Phil\CommerceBundle\Domain\ValueObject\SellableReference;
 use Phil\CommerceQuickOrderBundle\Application\Port\BuyerAdmission;
@@ -32,6 +36,7 @@ use Phil\CommerceQuickOrderBundle\Domain\QuickOrderPreview;
 use Phil\CommerceQuickOrderBundle\Domain\ShoppingList;
 use Phil\CommerceQuickOrderBundle\Domain\ThrottledAction;
 use Phil\CommerceQuickOrderBundle\Domain\WantedLine;
+use Symfony\Component\Clock\Clock;
 
 /**
  * Fills a cart from many lines at once — a paste from a spreadsheet, a scan, a shopping list, a past order — with a
@@ -55,11 +60,13 @@ final readonly class QuickOrder
     public const int MAX_BYTES = 65_536;
 
     /**
-     * @param iterable<SellableResolver> $sellables the core's resolvers, which say what a reference sells
-     * @param int                        $maxLines  the most lines one paste holds, 1 to 500
-     * @param int                        $maxBytes  the longest paste, 1 KiB to 1 MiB
-     * @param QuickOrderThrottle|null    $throttle  what holds pastes and scans to the buyer's rate; none counts nothing
-     * @param BuyerAdmission|null        $admission who may order what is reserved; none reserves nothing
+     * @param iterable<SellableResolver>  $sellables  the core's resolvers, which say what a reference sells
+     * @param int                         $maxLines   the most lines one paste holds, 1 to 500
+     * @param int                         $maxBytes   the longest paste, 1 KiB to 1 MiB
+     * @param QuickOrderThrottle|null     $throttle   what holds pastes and scans to the buyer's rate; none counts nothing
+     * @param BuyerAdmission|null         $admission  who may order what is reserved; none reserves nothing
+     * @param iterable<SmallestQuantity>  $quantities the core's smallest quantities, which the preview holds each line to
+     * @param iterable<AllowedQuantities> $ranges     the core's allowed quantities, which the preview holds each line to
      */
     public function __construct(
         private CodeLookup $codes,
@@ -70,6 +77,8 @@ final readonly class QuickOrder
         private int $maxBytes = self::MAX_BYTES,
         private ?QuickOrderThrottle $throttle = null,
         private ?BuyerAdmission $admission = null,
+        private iterable $quantities = [],
+        private iterable $ranges = [],
     ) {
         if ($maxLines < 1 || $maxLines > self::MAX_LINES) {
             throw QuickOrderRefused::because(\sprintf('A paste holds 1 to %d lines; %d is not.', self::MAX_LINES, $maxLines));
@@ -84,11 +93,12 @@ final readonly class QuickOrder
     {
         $this->checkCart($cart);
 
-        return $this->previewOf($cart, $this->lookUp($cart, $this->heldPaste($pasted)), $mode);
+        return $this->previewOf($cart, $this->lookUp($cart, $this->heldPaste($pasted)), $mode, Clock::get()->now());
     }
 
     /**
-     * @param array<int, string> $choices by line number, the value of the candidate chosen for an ambiguous code
+     * @param array<string, string> $choices by the key of its line in the preview, `QuickOrderLine::$key`, the value of the
+     *                                       candidate chosen for an ambiguous code
      *
      * @return list<AppliedLine> one per line, in the order of the paste
      */
@@ -96,7 +106,7 @@ final readonly class QuickOrder
     {
         $this->checkCart($cart);
 
-        return $this->applyPreview($cart, $this->previewOf($cart, $this->lookUp($cart, $this->heldPaste($pasted), $choices), $mode), $at);
+        return $this->applyPreview($cart, $this->previewOf($cart, $this->lookUp($cart, $this->heldPaste($pasted), $choices), $mode, $at), $at);
     }
 
     /**
@@ -111,7 +121,7 @@ final readonly class QuickOrder
             ? PastedLine::read(1, $code, 1)
             : PastedLine::unreadable(1);
 
-        return $this->applyPreview($cart, $this->previewOf($cart, $this->lookUp($cart, [WantedLine::pasted($line)]), PasteMode::Add), $at)[0];
+        return $this->applyPreview($cart, $this->previewOf($cart, $this->lookUp($cart, [WantedLine::pasted($line)]), PasteMode::Add, $at), $at)[0];
     }
 
     /**
@@ -126,7 +136,7 @@ final readonly class QuickOrder
     {
         $this->checkCart($cart);
 
-        return $this->previewOf($cart, $this->pastLines($past, $customer), $mode);
+        return $this->previewOf($cart, $this->pastLines($past, $customer), $mode, Clock::get()->now());
     }
 
     /**
@@ -138,7 +148,7 @@ final readonly class QuickOrder
     {
         $this->checkCart($cart);
 
-        return $this->applyPreview($cart, $this->previewOf($cart, $this->pastLines($past, $customer), $mode), $at);
+        return $this->applyPreview($cart, $this->previewOf($cart, $this->pastLines($past, $customer), $mode, $at), $at);
     }
 
     /**
@@ -149,7 +159,7 @@ final readonly class QuickOrder
     {
         $this->checkCart($cart);
 
-        return $this->previewOf($cart, $this->listLines($list), $mode);
+        return $this->previewOf($cart, $this->listLines($list), $mode, Clock::get()->now());
     }
 
     /**
@@ -159,7 +169,7 @@ final readonly class QuickOrder
     {
         $this->checkCart($cart);
 
-        return $this->applyPreview($cart, $this->previewOf($cart, $this->listLines($list), $mode), $at);
+        return $this->applyPreview($cart, $this->previewOf($cart, $this->listLines($list), $mode, $at), $at);
     }
 
     /**
@@ -174,7 +184,7 @@ final readonly class QuickOrder
         // short ones do. A paste with no line still counts once.
         $this->throttle?->hold(ThrottledAction::Paste, max(1, \count($wanted)));
 
-        return $wanted;
+        return WantedLine::keyed($wanted);
     }
 
     /**
@@ -214,8 +224,8 @@ final readonly class QuickOrder
     /**
      * Looks up each pasted code; an ambiguous one takes the buyer's choice only when it is one of its candidates.
      *
-     * @param list<WantedLine>   $wanted
-     * @param array<int, string> $choices
+     * @param list<WantedLine>      $wanted
+     * @param array<string, string> $choices
      *
      * @return list<WantedLine>
      */
@@ -238,7 +248,7 @@ final readonly class QuickOrder
                 }
             }
 
-            $chosen = $candidates[$choices[$line->number] ?? ''] ?? null;
+            $chosen = $candidates[$choices[$line->key] ?? ''] ?? null;
             $looked[] = $line->lookedUp(null === $chosen ? array_values($candidates) : [$chosen]);
         }
 
@@ -248,7 +258,7 @@ final readonly class QuickOrder
     /**
      * @param list<WantedLine> $wanted
      */
-    private function previewOf(Order $cart, array $wanted, PasteMode $mode): QuickOrderPreview
+    private function previewOf(Order $cart, array $wanted, PasteMode $mode, DateTimeImmutable $at): QuickOrderPreview
     {
         $lines = [];
         $bySellable = [];
@@ -274,34 +284,50 @@ final readonly class QuickOrder
                 }
             }
 
-            $lines[$index] = new QuickOrderLine($line->number, $line->code, $line->quantity, $status, $candidates);
+            $lines[$index] = new QuickOrderLine($line->number, $line->code, $line->quantity, $status, $candidates, key: $line->key);
         }
 
         foreach ($bySellable as $value => $indexes) {
-            $sellable = $sellables[$value];
-            $asked = array_sum(array_map(static fn (int $index): int => $wanted[$index]->quantity ?? 0, $indexes));
-            $inCart = $cart->line($sellable->reference)->quantity ?? 0;
-            $resulting = $mode->resulting($inCart, $asked);
-            $fits = Quantity::isValid($resulting);
-
-            foreach ($indexes as $index) {
-                $line = $wanted[$index];
-                $lines[$index] = new QuickOrderLine(
-                    $line->number,
-                    $line->code,
-                    $line->quantity,
-                    $fits ? LineStatus::Resolved : LineStatus::QuantityRefused,
-                    [$sellable->reference],
-                    $sellable->description,
-                    $inCart,
-                    $fits ? $resulting : null,
-                );
-            }
+            $lines += $this->linesOf($sellables[$value], array_intersect_key($wanted, array_flip($indexes)), $cart, $mode, $at);
         }
 
         ksort($lines);
 
         return new QuickOrderPreview($mode, array_values($lines));
+    }
+
+    /**
+     * The lines that ask for one sellable: together they make one line of the cart, which the limits hold as a whole.
+     *
+     * @param array<int, WantedLine> $wanted
+     *
+     * @return array<int, QuickOrderLine>
+     */
+    private function linesOf(Sellable $sellable, array $wanted, Order $cart, PasteMode $mode, DateTimeImmutable $at): array
+    {
+        $asked = array_sum(array_map(static fn (WantedLine $line): int => $line->quantity ?? 0, $wanted));
+        $inCart = $cart->line($sellable->reference)->quantity ?? 0;
+        $resulting = $mode->resulting($inCart, $asked);
+        $ranges = $this->rangesOf($sellable->reference, $cart, $at);
+        $fits = Quantity::isValid($resulting) && $resulting <= ($sellable->maxQuantity ?? $resulting) && array_all($ranges, static fn (QuantityRange $range): bool => $range->allows($resulting));
+        $minimum = max(array_column($ranges, 'minimum'));
+        $maximums = array_filter([$sellable->maxQuantity, ...array_column($ranges, 'maximum')], is_int(...));
+        $step = max(array_column($ranges, 'step'));
+
+        return array_map(static fn (WantedLine $line): QuickOrderLine => new QuickOrderLine(
+            $line->number,
+            $line->code,
+            $line->quantity,
+            $fits ? LineStatus::Resolved : LineStatus::QuantityRefused,
+            [$sellable->reference],
+            $sellable->description,
+            $inCart,
+            $fits ? $resulting : null,
+            1 < $minimum ? $minimum : null,
+            [] === $maximums ? null : min($maximums),
+            1 < $step ? $step : null,
+            $line->key,
+        ), $wanted);
     }
 
     /**
@@ -321,8 +347,8 @@ final readonly class QuickOrder
                 continue;
             }
 
-            [$outcome, $status] = $changes[$reference->value()] ??= $this->change($cart, $reference, $line, $preview->mode, $at);
-            $applied[] = new AppliedLine($line->number, $line->code, $outcome, $status, $reference, LineOutcome::Refused === $outcome ? null : $cart->line($reference)?->quantity);
+            [$outcome, $status, $messages] = $changes[$reference->value()] ??= $this->change($cart, $reference, $line, $preview->mode, $at);
+            $applied[] = new AppliedLine($line->number, $line->code, $outcome, $status, $reference, LineOutcome::Refused === $outcome ? null : $cart->line($reference)?->quantity, $line->quantity, $line->minimum, $line->maximum, $line->step, $messages);
         }
 
         return $applied;
@@ -332,14 +358,14 @@ final readonly class QuickOrder
      * Brings the cart's line to what the preview computed, through the core, which prices it and refuses what it
      * no longer sells: a resolver may answer otherwise than it did for the preview.
      *
-     * @return array{LineOutcome, LineStatus}
+     * @return array{LineOutcome, LineStatus, list<string>}
      */
     private function change(Order $cart, SellableReference $reference, QuickOrderLine $line, PasteMode $mode, DateTimeImmutable $at): array
     {
         $resulting = $line->resulting ?? $line->inCart;
 
         if ($resulting === $line->inCart) {
-            return [LineOutcome::Unchanged, LineStatus::Resolved];
+            return [LineOutcome::Unchanged, LineStatus::Resolved, []];
         }
 
         $context = PricingContext::of(1, $at);
@@ -348,18 +374,20 @@ final readonly class QuickOrder
             if (0 === $line->inCart || PasteMode::Add === $mode) {
                 $this->modifier->add($cart, $reference, $resulting - $line->inCart, $context);
 
-                return [LineOutcome::Added, LineStatus::Resolved];
+                return [LineOutcome::Added, LineStatus::Resolved, []];
             }
 
             $this->modifier->changeQuantity($cart, $reference, $resulting, $context);
 
-            return [LineOutcome::Changed, LineStatus::Resolved];
+            return [LineOutcome::Changed, LineStatus::Resolved, []];
         } catch (InvalidConfiguration) {
-            return [LineOutcome::Refused, LineStatus::NeedsOptions];
+            return [LineOutcome::Refused, LineStatus::NeedsOptions, []];
         } catch (UnknownSellable) {
-            return [LineOutcome::Refused, LineStatus::Unknown];
+            return [LineOutcome::Refused, LineStatus::Unknown, []];
+        } catch (QuantityRefusal $quantityRefusal) {
+            return [LineOutcome::Refused, LineStatus::QuantityRefused, $quantityRefusal->messages];
         } catch (NotSoldThere) {
-            return [LineOutcome::Refused, LineStatus::Unavailable];
+            return [LineOutcome::Refused, LineStatus::Unavailable, []];
         }
     }
 
@@ -372,6 +400,31 @@ final readonly class QuickOrder
         }
 
         return null;
+    }
+
+    /**
+     * What each rule allows a line to hold of the sellable, after what they all start from: one unit or more.
+     *
+     * @return non-empty-list<QuantityRange>
+     */
+    private function rangesOf(SellableReference $reference, Order $cart, DateTimeImmutable $at): array
+    {
+        $context = PricingContext::of(1, $at, $cart->customerGroup(), $cart->channel());
+        $ranges = [QuantityRange::of()];
+
+        foreach ($this->quantities as $quantity) {
+            $smallest = $quantity->smallestOf($reference, $context);
+
+            if (null !== $smallest) {
+                $ranges[] = QuantityRange::of(max(1, $smallest));
+            }
+        }
+
+        foreach ($this->ranges as $allowed) {
+            $ranges[] = $allowed->allowedFor($reference, $context) ?? QuantityRange::of();
+        }
+
+        return $ranges;
     }
 
     private function admits(SellableReference $reference, Order $cart): bool
